@@ -1,0 +1,51 @@
+name: cache-smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runner information
+        run: |
+          uname -a
+          nproc
+          free -h
+          df -h /
+
+      - name: Restore cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: .cache-probe
+          key: cache-probe-v1
+          restore-keys: |
+            cache-probe-
+
+      - name: Show cache state
+        run: |
+          echo "cache-hit=${{ steps.cache.outputs.cache-hit }}"
+          if [ -f .cache-probe/hits.txt ]; then
+            echo "previous runs:"
+            cat .cache-probe/hits.txt
+          else
+            echo "no previous cache"
+          fi
+          mkdir -p .cache-probe
+          date -u +%FT%TZ >> .cache-probe/hits.txt
+          echo "cache probe written"
+
+      - name: Summary
+        run: |
+          {
+            echo "### Cache smoke"
+            echo
+            echo "- cache-hit: \`${{ steps.cache.outputs.cache-hit }}\`"
+            echo "- runner: \`$(uname -m)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
