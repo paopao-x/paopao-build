@@ -153,6 +153,7 @@ jobs:
           cache: true
       - name: Mark Flutter checkout safe
         run: git config --global --add safe.directory "$FLUTTER_ROOT"
+      - uses: dtolnay/rust-toolchain@stable
       - name: Install Linux dependencies
         run: |
           apt-get install -y --no-install-recommends \
