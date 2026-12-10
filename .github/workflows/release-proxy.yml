@@ -1,0 +1,430 @@
+name: release-proxy
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: paopao-proxy branch or tag
+        required: false
+        default: main
+      tag:
+        description: Release tag; defaults to v<pubspec version>
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-proxy-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-proxy
+          ref: ${{ inputs.ref }}
+          path: paopao-proxy
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/meow-rs
+          ref: paopao
+          path: meow-rs
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          df -h
+      - name: Read Flutter version
+        id: fv
+        run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-proxy/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v4
+        continue-on-error: true
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fallback to system Java 17
+        run: |
+          if [ -z "${JAVA_HOME:-}" ] || ! "$JAVA_HOME/bin/java" -version >/dev/null 2>&1; then
+            for candidate in /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/temurin-17-jdk-amd64; do
+              if [ -x "$candidate/bin/java" ]; then
+                echo "JAVA_HOME=$candidate" >> "$GITHUB_ENV"
+                break
+              fi
+            done
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install Android build dependencies
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
+          mkdir -p "$HOME/.local/bin"
+          printf '#!/bin/sh\nexec "$@"\n' > "$HOME/.local/bin/fvm"
+          chmod +x "$HOME/.local/bin/fvm"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Pin Android NDK
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "ndk;28.2.13676358" >/dev/null
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Build Android APK
+        working-directory: paopao-proxy
+        env:
+          PAOPAO_MEOW_SRC: ${{ github.workspace }}/meow-rs
+          KEYSTORE_B64: ${{ secrets.PAOPAO_ANDROID_KEYSTORE_B64 }}
+          PAOPAO_ANDROID_STORE_PASSWORD: ${{ secrets.PAOPAO_ANDROID_STORE_PASSWORD }}
+          PAOPAO_ANDROID_KEY_ALIAS: ${{ secrets.PAOPAO_ANDROID_KEY_ALIAS }}
+          PAOPAO_ANDROID_KEY_PASSWORD: ${{ secrets.PAOPAO_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export PAOPAO_ANDROID_STORE_FILE="$RUNNER_TEMP/release.jks"
+          fi
+          (cd "$PAOPAO_MEOW_SRC" && rustup target add aarch64-linux-android x86_64-linux-android)
+          tool/build-android-core.sh
+          cd apps/proxy_dev_shell
+          flutter pub get
+          PAOPAO_SKIP_BUILD=1 flutter build apk --release
+          mkdir -p "$root/../out"
+          cp build/app/outputs/flutter-apk/app-release.apk "$root/../out/paopao-proxy-android.apk"
+          (cd "$root/../out" && sha256sum paopao-proxy-android.apk > paopao-proxy-android.apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-android
+          path: out/*
+
+  linux:
+    name: Linux x86_64 (Debian sid)
+    runs-on: ubuntu-latest
+    container: debian:sid
+    timeout-minutes: 120
+    steps:
+      - name: Install container prerequisites
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git gzip tar unzip xz-utils
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-proxy
+          ref: ${{ inputs.ref }}
+          path: paopao-proxy
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/meow-rs
+          ref: paopao
+          path: meow-rs
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Read Flutter version
+        id: fv
+        run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-proxy/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - name: Install Linux dependencies
+        run: |
+          apt-get install -y --no-install-recommends \
+            build-essential clang cmake ninja-build pkg-config python3 perl sudo \
+            libclang-dev libssl-dev zlib1g-dev libpcap-dev protobuf-compiler \
+            libgtk-3-dev libglib2.0-dev libblkid-dev liblzma-dev \
+            libsecret-1-dev libjsoncpp-dev libmpv-dev libasound2-dev \
+            libayatana-appindicator3-dev \
+            libwpewebkit-2.0-dev libwpe-1.0-dev \
+            libegl1-mesa-dev libgles2-mesa-dev libglu1-mesa \
+            libwayland-dev libxkbcommon-dev
+          pkg-config --modversion wpe-webkit-2.0
+      - name: Build Linux desktop
+        working-directory: paopao-proxy
+        env:
+          PAOPAO_MEOW_SRC: ${{ github.workspace }}/meow-rs
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          (cd "$PAOPAO_MEOW_SRC" && cargo build --release -p meow-app -p meow-paopao)
+          cd apps/proxy_dev_shell
+          flutter pub get
+          PAOPAO_SKIP_BUILD=1 flutter build linux --release
+          PAOPAO_SKIP_BUILD=1 "$root/tool/bundle-core.sh" build/linux/x64/release/bundle
+          "$root/tool/build-tray-helper.sh" build/linux/x64/release/bundle
+          mkdir -p "$root/../out"
+          tar -C build/linux/x64/release/bundle -czf "$root/../out/paopao-proxy-linux-x86_64.tar.gz" .
+          (cd "$root/../out" && sha256sum paopao-proxy-linux-x86_64.tar.gz > paopao-proxy-linux-x86_64.tar.gz.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: out/*
+
+  macos:
+    name: macOS arm64
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-proxy
+          ref: ${{ inputs.ref }}
+          path: paopao-proxy
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/meow-rs
+          ref: paopao
+          path: meow-rs
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - name: Read Flutter version
+        id: fv
+        run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-proxy/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Build macOS DMG
+        working-directory: paopao-proxy
+        env:
+          PAOPAO_MEOW_SRC: ${{ github.workspace }}/meow-rs
+          PAOPAO_MAC_ARCH: arm64
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin" ../out
+          printf '#!/bin/sh\nexec "$@"\n' > "$HOME/.local/bin/fvm"
+          chmod +x "$HOME/.local/bin/fvm"
+          export PATH="$HOME/.local/bin:$PATH"
+          bash tool/package-macos.sh "$PWD/dist/macos"
+          DMG="$(ls dist/macos/*.dmg | head -n 1)"
+          cp "$DMG" ../out/paopao-proxy-macos-arm64.dmg
+          (cd ../out && shasum -a 256 paopao-proxy-macos-arm64.dmg > paopao-proxy-macos-arm64.dmg.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: out/*
+
+  windows:
+    name: Windows x86_64
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-proxy
+          ref: ${{ inputs.ref }}
+          path: paopao-proxy
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/meow-rs
+          ref: paopao
+          path: meow-rs
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - name: Read Flutter version
+        id: fv
+        shell: pwsh
+        run: |
+          $ver = (Get-Content paopao-proxy/.fvmrc -Raw | ConvertFrom-Json).flutter
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Ensure unzip is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip -y --no-progress
+          }
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Windows desktop
+        working-directory: paopao-proxy
+        shell: pwsh
+        env:
+          PAOPAO_MEOW_SRC: ${{ github.workspace }}/meow-rs
+        run: |
+          $env:CL = "/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS"
+          Push-Location $env:PAOPAO_MEOW_SRC
+          cargo build --release -p meow-app -p meow-paopao
+          Pop-Location
+          Push-Location apps/proxy_dev_shell
+          flutter pub get
+          flutter build windows --release
+          $bundle = "build/windows/x64/runner/Release"
+          Copy-Item -Force "../../meow-rs/target/release/meow.exe" "$bundle/meow.exe"
+          if (Test-Path "../../meow-rs/target/release/meow_paopao.dll") {
+            Copy-Item -Force "../../meow-rs/target/release/meow_paopao.dll" "$bundle/meow_paopao.dll"
+          }
+          Pop-Location
+          $out = Join-Path $env:GITHUB_WORKSPACE 'out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Compress-Archive -Path apps/proxy_dev_shell/build/windows/x64/runner/Release/* -DestinationPath (Join-Path $out 'paopao-proxy-windows-x86_64.zip') -Force
+          $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $out 'paopao-proxy-windows-x86_64.zip')).Hash.ToLower()
+          "$hash  paopao-proxy-windows-x86_64.zip" | Out-File -Encoding ascii (Join-Path $out 'paopao-proxy-windows-x86_64.zip.sha256')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: out/*
+
+  publish:
+    name: Publish proxy release
+    needs: [android, linux, macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-proxy
+          ref: ${{ inputs.ref }}
+          path: paopao-proxy
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: release-files
+      - name: Determine release tag
+        id: rel
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            VER=$(python3 -c "import re; print(re.search(r'^version:\s*([^\s+]+)', open('paopao-proxy/apps/proxy_dev_shell/pubspec.yaml').read(), re.M).group(1))")
+            TAG="v${VER}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Publish to paopao-x/app-release-proxy
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: paopao-x/app-release-proxy
+          token: ${{ steps.auth.outputs.token }}
+          tag_name: ${{ steps.rel.outputs.tag }}
+          name: Release ${{ steps.rel.outputs.tag }}
+          make_latest: true
+          files: release-files/*

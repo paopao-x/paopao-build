@@ -1,0 +1,429 @@
+name: release-device
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: paopao-device branch or tag
+        required: false
+        default: main
+      tag:
+        description: Release tag; defaults to v<agent version>
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-device-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux-server:
+    name: Linux Server Runtime
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-device
+          ref: ${{ inputs.ref }}
+          path: paopao-device
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/Impactor
+          path: Impactor
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            paopao-device/agent
+            Impactor
+          shared-key: device-linux-server
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config android-sdk-platform-tools
+      - name: Build paopao-device-agent
+        working-directory: paopao-device/agent
+        run: cargo build --release --no-default-features --bin paopao-device-agent
+      - name: Build plumesign
+        working-directory: Impactor
+        run: cargo build --release -p plumesign --bin plumesign
+      - name: Package Linux server runtime
+        run: |
+          chmod +x paopao-device/tool/bundle/build-linux-server.sh
+          AGENT_BIN="$PWD/paopao-device/agent/target/release/paopao-device-agent" \
+          PLUMESIGN_BIN="$PWD/Impactor/target/release/plumesign" \
+          ADB_BIN="$(command -v adb)" \
+          OUT_DIR="$PWD/out" \
+          paopao-device/tool/bundle/build-linux-server.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-server
+          path: out/*
+
+  client-linux:
+    name: Linux x86_64 client
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-device
+          ref: ${{ inputs.ref }}
+          path: paopao-device
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: paopao-device/agent
+          shared-key: device-client-linux
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev \
+            libmpv-dev libdbus-1-dev libayatana-appindicator3-dev
+      - name: Read Flutter version
+        id: fv
+        run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-device/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - name: Build Rust agent and CLI
+        working-directory: paopao-device/agent
+        run: cargo build --release --no-default-features --bin paopao-device-agent --bin paopao-device
+      - name: Build Flutter Linux desktop
+        working-directory: paopao-device
+        run: flutter pub get && flutter build linux --release
+      - name: Package Linux client
+        run: |
+          mkdir -p stage/paopao-device-linux-x86_64/agent out
+          cp -a paopao-device/build/linux/x64/release/bundle/. stage/paopao-device-linux-x86_64/
+          install -m 755 paopao-device/agent/target/release/paopao-device-agent stage/paopao-device-linux-x86_64/agent/
+          install -m 755 paopao-device/agent/target/release/paopao-device stage/paopao-device-linux-x86_64/agent/
+          tar -C stage -czf out/paopao-device-linux-x86_64.tar.gz paopao-device-linux-x86_64
+          (cd out && sha256sum paopao-device-linux-x86_64.tar.gz > paopao-device-linux-x86_64.tar.gz.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-client-linux
+          path: out/*
+
+  client-macos:
+    name: macOS arm64 client
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-device
+          ref: ${{ inputs.ref }}
+          path: paopao-device
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: paopao-device/agent
+          shared-key: device-client-macos
+      - name: Read Flutter version
+        id: fv
+        run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-device/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - name: Build Rust agent and CLI
+        working-directory: paopao-device/agent
+        run: cargo build --release --no-default-features --bin paopao-device-agent --bin paopao-device
+      - name: Build Flutter macOS desktop
+        working-directory: paopao-device
+        run: flutter pub get && flutter build macos --release
+      - name: Package macOS client
+        run: |
+          APP_PATH="$(ls -d paopao-device/build/macos/Build/Products/Release/*.app | head -n 1)"
+          mkdir -p "$APP_PATH/Contents/Resources/agent" out
+          install -m 755 paopao-device/agent/target/release/paopao-device-agent "$APP_PATH/Contents/Resources/agent/"
+          install -m 755 paopao-device/agent/target/release/paopao-device "$APP_PATH/Contents/Resources/agent/"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" out/paopao-device-macos-arm64.zip
+          (cd out && shasum -a 256 paopao-device-macos-arm64.zip > paopao-device-macos-arm64.zip.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-client-macos
+          path: out/*
+
+  client-windows:
+    name: Windows x86_64 client
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-device
+          ref: ${{ inputs.ref }}
+          path: paopao-device
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: paopao-device/agent
+          shared-key: device-client-windows
+      - name: Read Flutter version
+        id: fv
+        shell: pwsh
+        run: |
+          $ver = (Get-Content paopao-device/.fvmrc -Raw | ConvertFrom-Json).flutter
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Ensure unzip is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip -y --no-progress
+          }
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - name: Build Rust agent and CLI
+        working-directory: paopao-device/agent
+        run: cargo build --release --no-default-features --bin paopao-device-agent --bin paopao-device
+      - name: Build Flutter Windows desktop
+        working-directory: paopao-device
+        shell: pwsh
+        run: |
+          $env:CL = "/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS"
+          flutter pub get
+          flutter build windows --release
+      - name: Package Windows client
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path stage/paopao-device-windows-x86_64/agent, out | Out-Null
+          Copy-Item -Recurse -Force paopao-device/build/windows/x64/runner/Release/* stage/paopao-device-windows-x86_64/
+          Copy-Item -Force paopao-device/agent/target/release/paopao-device-agent.exe stage/paopao-device-windows-x86_64/agent/
+          Copy-Item -Force paopao-device/agent/target/release/paopao-device.exe stage/paopao-device-windows-x86_64/agent/
+          Compress-Archive -Path stage/paopao-device-windows-x86_64 -DestinationPath out/paopao-device-windows-x86_64.zip -Force
+          $hash = (Get-FileHash -Algorithm SHA256 out/paopao-device-windows-x86_64.zip).Hash.ToLower()
+          "$hash  paopao-device-windows-x86_64.zip" | Out-File -Encoding ascii out/paopao-device-windows-x86_64.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-client-windows
+          path: out/*
+
+  client-android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-device
+          ref: ${{ inputs.ref }}
+          path: paopao-device
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          df -h
+      - name: Read Flutter version
+        id: fv
+        run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-device/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v4
+        continue-on-error: true
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fallback to system Java 17
+        run: |
+          if [ -z "${JAVA_HOME:-}" ] || ! "$JAVA_HOME/bin/java" -version >/dev/null 2>&1; then
+            for candidate in /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/temurin-17-jdk-amd64; do
+              if [ -x "$candidate/bin/java" ]; then
+                echo "JAVA_HOME=$candidate" >> "$GITHUB_ENV"
+                break
+              fi
+            done
+          fi
+      - name: Build Android APK
+        working-directory: paopao-device
+        env:
+          KEYSTORE_B64: ${{ secrets.PAOPAO_ANDROID_KEYSTORE_B64 }}
+          PAOPAO_ANDROID_STORE_PASSWORD: ${{ secrets.PAOPAO_ANDROID_STORE_PASSWORD }}
+          PAOPAO_ANDROID_KEY_ALIAS: ${{ secrets.PAOPAO_ANDROID_KEY_ALIAS }}
+          PAOPAO_ANDROID_KEY_PASSWORD: ${{ secrets.PAOPAO_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export PAOPAO_ANDROID_STORE_FILE="$RUNNER_TEMP/release.jks"
+          fi
+          flutter pub get
+          flutter build apk --release
+          mkdir -p ../out
+          cp build/app/outputs/flutter-apk/app-release.apk ../out/paopao-device-android.apk
+          (cd ../out && sha256sum paopao-device-android.apk > paopao-device-android.apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-client-android
+          path: out/*
+
+  publish:
+    name: Publish device release
+    needs: [linux-server, client-linux, client-macos, client-windows, client-android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-device
+          ref: ${{ inputs.ref }}
+          path: paopao-device
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: release-files
+      - name: Determine release tag
+        id: rel
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            VER=$(python3 -c "import re; print(re.search(r'^version\s*=\s*\"([^\"]+)\"', open('paopao-device/agent/Cargo.toml').read(), re.M).group(1))")
+            TAG="v${VER}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Publish to paopao-x/app-release-device
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: paopao-x/app-release-device
+          token: ${{ steps.auth.outputs.token }}
+          tag_name: ${{ steps.rel.outputs.tag }}
+          name: Release ${{ steps.rel.outputs.tag }}
+          make_latest: true
+          files: release-files/*

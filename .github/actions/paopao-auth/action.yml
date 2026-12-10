@@ -1,0 +1,36 @@
+name: PaoPao release auth
+description: Create a paopao-release-bot token and route private GitHub HTTPS fetches through it.
+
+inputs:
+  app-id:
+    description: GitHub App ID
+    required: true
+  private-key:
+    description: GitHub App private key
+    required: true
+
+outputs:
+  token:
+    description: Installation token for paopao-release-bot
+    value: ${{ steps.app-token.outputs.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Generate release bot token
+      id: app-token
+      uses: actions/create-github-app-token@v1
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        owner: paopao-x
+
+    - name: Configure git HTTPS for private dependencies
+      shell: bash
+      env:
+        TOKEN: ${{ steps.app-token.outputs.token }}
+      run: |
+        if [ -n "$TOKEN" ]; then
+          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "git@github.com:"
+          git config --global url."https://x-access-token:${TOKEN}@github.com/paopao-x/".insteadOf "https://github.com/paopao-x/"
+        fi

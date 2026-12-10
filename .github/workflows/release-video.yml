@@ -1,0 +1,363 @@
+name: release-video
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: paopao-video branch or tag
+        required: false
+        default: main
+      tag:
+        description: Release tag; defaults to v<pubspec version>
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-video-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-video
+          ref: ${{ inputs.ref }}
+          path: paopao-video
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          df -h
+      - name: Read Flutter version
+        id: fv
+        run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-video/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v4
+        continue-on-error: true
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fallback to system Java 17
+        run: |
+          if [ -z "${JAVA_HOME:-}" ] || ! "$JAVA_HOME/bin/java" -version >/dev/null 2>&1; then
+            for candidate in /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/temurin-17-jdk-amd64; do
+              if [ -x "$candidate/bin/java" ]; then
+                echo "JAVA_HOME=$candidate" >> "$GITHUB_ENV"
+                break
+              fi
+            done
+          fi
+      - name: Build Android APK
+        working-directory: paopao-video
+        env:
+          KEYSTORE_B64: ${{ secrets.PAOPAO_ANDROID_KEYSTORE_B64 }}
+          PAOPAO_ANDROID_STORE_PASSWORD: ${{ secrets.PAOPAO_ANDROID_STORE_PASSWORD }}
+          PAOPAO_ANDROID_KEY_ALIAS: ${{ secrets.PAOPAO_ANDROID_KEY_ALIAS }}
+          PAOPAO_ANDROID_KEY_PASSWORD: ${{ secrets.PAOPAO_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export PAOPAO_ANDROID_STORE_FILE="$RUNNER_TEMP/release.jks"
+          fi
+          mkdir -p build && openssl rand -hex 32 > build/paopao_obf_seed
+          trap 'rm -f build/paopao_obf_seed' EXIT
+          flutter pub get
+          flutter build apk --release
+          mkdir -p ../out
+          cp build/app/outputs/flutter-apk/app-release.apk ../out/paopao-video-android.apk
+          (cd ../out && sha256sum paopao-video-android.apk > paopao-video-android.apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-android
+          path: out/*
+
+  linux:
+    name: Linux x86_64 (Debian sid)
+    runs-on: ubuntu-latest
+    container: debian:sid
+    timeout-minutes: 120
+    steps:
+      - name: Install container prerequisites
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git gzip tar unzip xz-utils
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-video
+          ref: ${{ inputs.ref }}
+          path: paopao-video
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - name: Read Flutter version
+        id: fv
+        run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-video/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - name: Install Linux dependencies
+        run: |
+          apt-get install -y --no-install-recommends \
+            build-essential clang cmake ninja-build pkg-config python3 sudo \
+            libgtk-3-dev libglib2.0-dev libblkid-dev liblzma-dev \
+            libsecret-1-dev libjsoncpp-dev libmpv-dev \
+            libayatana-appindicator3-dev \
+            libwpewebkit-2.0-dev libwpe-1.0-dev \
+            libegl1-mesa-dev libgles2-mesa-dev libglu1-mesa \
+            libwayland-dev libxkbcommon-dev
+          pkg-config --modversion wpe-webkit-2.0
+      - name: Build Linux desktop
+        working-directory: paopao-video
+        run: |
+          set -euo pipefail
+          export CFLAGS="${CFLAGS:-} -Wno-deprecated-declarations"
+          export CXXFLAGS="${CXXFLAGS:-} -Wno-deprecated-declarations"
+          rm -rf build/linux
+          mkdir -p build && openssl rand -hex 32 > build/paopao_obf_seed
+          trap 'rm -f build/paopao_obf_seed' EXIT
+          flutter pub get
+          flutter build linux --release
+          mkdir -p ../out
+          tar -C build/linux/x64/release/bundle -czf ../out/paopao-video-linux-x86_64.tar.gz .
+          (cd ../out && sha256sum paopao-video-linux-x86_64.tar.gz > paopao-video-linux-x86_64.tar.gz.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: out/*
+
+  macos-ios:
+    name: macOS arm64 and iOS IPA
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-video
+          ref: ${{ inputs.ref }}
+          path: paopao-video
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - name: Read Flutter version
+        id: fv
+        run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-video/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - name: Build macOS desktop and unsigned iOS IPA
+        working-directory: paopao-video
+        run: |
+          set -euo pipefail
+          mkdir -p build && openssl rand -hex 32 > build/paopao_obf_seed
+          trap 'rm -f build/paopao_obf_seed' EXIT
+          flutter pub get
+          flutter build macos --release
+          flutter build ios --release --no-codesign
+          mkdir -p ../out Payload
+          APP_MAC="$(ls -d build/macos/Build/Products/Release/*.app | head -n 1)"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_MAC" ../out/paopao-video-macos-arm64.zip
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qr ../out/paopao-video-ios-unsigned.ipa Payload
+          rm -rf Payload
+          (cd ../out && shasum -a 256 paopao-video-macos-arm64.zip > paopao-video-macos-arm64.zip.sha256)
+          (cd ../out && shasum -a 256 paopao-video-ios-unsigned.ipa > paopao-video-ios-unsigned.ipa.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos-ios
+          path: out/*
+
+  windows:
+    name: Windows x86_64
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-video
+          ref: ${{ inputs.ref }}
+          path: paopao-video
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-sdk-dart
+          path: paopao-sdk-dart
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-ui
+          path: paopao-ui
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-cache
+      - name: Read Flutter version
+        id: fv
+        shell: pwsh
+        run: |
+          $ver = (Get-Content paopao-video/.fvmrc -Raw | ConvertFrom-Json).flutter
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Ensure unzip is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip -y --no-progress
+          }
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fv.outputs.version }}
+          channel: stable
+          cache: true
+      - name: Build Windows desktop
+        working-directory: paopao-video
+        shell: pwsh
+        run: |
+          $env:CL = "/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS"
+          New-Item -ItemType Directory -Force -Path build, ../out | Out-Null
+          $seed = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
+          Set-Content -NoNewline -Path build/paopao_obf_seed -Value $seed
+          try {
+            flutter pub get
+            flutter build windows --release
+          } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue build/paopao_obf_seed
+          }
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath ../out/paopao-video-windows-x86_64.zip -Force
+          $hash = (Get-FileHash -Algorithm SHA256 ../out/paopao-video-windows-x86_64.zip).Hash.ToLower()
+          "$hash  paopao-video-windows-x86_64.zip" | Out-File -Encoding ascii ../out/paopao-video-windows-x86_64.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: out/*
+
+  publish:
+    name: Publish video release
+    needs: [android, linux, macos-ios, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .build
+      - id: auth
+        uses: ./.build/.github/actions/paopao-auth
+        with:
+          app-id: ${{ secrets.PAOPAO_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: paopao-x/paopao-video
+          ref: ${{ inputs.ref }}
+          path: paopao-video
+          token: ${{ steps.auth.outputs.token }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: release-files
+      - name: Determine release tag
+        id: rel
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            VER=$(python3 -c "import re; print(re.search(r'^version:\s*([^\s+]+)', open('paopao-video/pubspec.yaml').read(), re.M).group(1))")
+            TAG="v${VER}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Publish to paopao-x/app-release-video
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: paopao-x/app-release-video
+          token: ${{ steps.auth.outputs.token }}
+          tag_name: ${{ steps.rel.outputs.tag }}
+          name: Release ${{ steps.rel.outputs.tag }}
+          make_latest: true
+          files: release-files/*
