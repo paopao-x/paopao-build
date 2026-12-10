@@ -382,10 +382,8 @@ jobs:
           flutter pub get
           flutter build windows --release
           $bundle = "build/windows/x64/runner/Release"
-          Copy-Item -Force "../../meow-rs/target/release/meow.exe" "$bundle/meow.exe"
-          if (Test-Path "../../meow-rs/target/release/meow_paopao.dll") {
-            Copy-Item -Force "../../meow-rs/target/release/meow_paopao.dll" "$bundle/meow_paopao.dll"
-          }
+          $env:PAOPAO_SKIP_BUILD = "1"
+          bash tool/bundle-core.sh "$bundle"
           Pop-Location
           $out = Join-Path $env:GITHUB_WORKSPACE 'out'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
