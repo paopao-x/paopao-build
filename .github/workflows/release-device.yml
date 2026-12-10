@@ -88,7 +88,7 @@ jobs:
 
   client-linux:
     name: Linux x86_64 client
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -133,7 +133,7 @@ jobs:
           sudo apt-get install -y clang cmake ninja-build pkg-config \
             libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev \
             libmpv-dev libdbus-1-dev libayatana-appindicator3-dev \
-            libwebkit2gtk-4.0-dev libsoup-3.0-dev
+            libwebkit2gtk-4.1-dev libsoup-3.0-dev
       - name: Read Flutter version
         id: fv
         run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-device/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
@@ -165,7 +165,7 @@ jobs:
 
   client-macos:
     name: macOS arm64 client
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
