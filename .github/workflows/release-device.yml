@@ -166,7 +166,7 @@ jobs:
   client-macos:
     name: macOS arm64 client
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
@@ -202,8 +202,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: paopao-device/agent
+          workspaces: |
+            paopao-device/agent
+            paopao-sdk-dart/packages/paopao_drive/rust
           shared-key: device-client-macos
+          cache-on-failure: true
       - name: Read Flutter version
         id: fv
         run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-device/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
@@ -212,6 +215,14 @@ jobs:
           flutter-version: ${{ steps.fv.outputs.version }}
           channel: stable
           cache: true
+      - name: Flutter pub get
+        working-directory: paopao-device
+        run: flutter pub get
+      - name: Restore macOS native asset cache
+        uses: actions/cache@v4
+        with:
+          path: paopao-device/.dart_tool/hooks_runner
+          key: ${{ runner.os }}-${{ runner.arch }}-dart-hooks-${{ hashFiles('paopao-device/pubspec.lock', 'paopao-sdk-dart/packages/paopao_drive/rust/Cargo.lock', 'paopao-sdk-dart/packages/paopao_drive/rust/src/**/*.rs') }}
       - name: Build Rust agent and CLI
         working-directory: paopao-device/agent
         run: cargo build --release --no-default-features --bin paopao-device-agent --bin paopao-device
