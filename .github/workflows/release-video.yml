@@ -98,8 +98,10 @@ jobs:
           fi
           mkdir -p build && openssl rand -hex 32 > build/paopao_obf_seed
           trap 'rm -f build/paopao_obf_seed' EXIT
+          APP_VER=$(python3 -c "import re; m=re.search(r'^version:\s*([^\s+]+)(?:\+([^\s]+))?', open('pubspec.yaml').read(), re.M); print(m.group(1))")
+          APP_BUILD=$(python3 -c "import re; m=re.search(r'^version:\s*([^\s+]+)(?:\+([^\s]+))?', open('pubspec.yaml').read(), re.M); print(m.group(2) or '')")
           flutter pub get
-          flutter build apk --release
+          flutter build apk --release --dart-define=PP_APP_VERSION="$APP_VER" --dart-define=PP_BUILD_NUMBER="$APP_BUILD"
           mkdir -p ../out
           cp build/app/outputs/flutter-apk/app-release.apk ../out/paopao-video-android.apk
           (cd ../out && sha256sum paopao-video-android.apk > paopao-video-android.apk.sha256)
@@ -180,8 +182,10 @@ jobs:
           rm -rf build/linux
           mkdir -p build && openssl rand -hex 32 > build/paopao_obf_seed
           trap 'rm -f build/paopao_obf_seed' EXIT
+          APP_VER=$(python3 -c "import re; m=re.search(r'^version:\s*([^\s+]+)(?:\+([^\s]+))?', open('pubspec.yaml').read(), re.M); print(m.group(1))")
+          APP_BUILD=$(python3 -c "import re; m=re.search(r'^version:\s*([^\s+]+)(?:\+([^\s]+))?', open('pubspec.yaml').read(), re.M); print(m.group(2) or '')")
           flutter pub get
-          flutter build linux --release
+          flutter build linux --release --dart-define=PP_APP_VERSION="$APP_VER" --dart-define=PP_BUILD_NUMBER="$APP_BUILD"
           mkdir -p ../out
           tar -C build/linux/x64/release/bundle -czf ../out/paopao-video-linux-x86_64.tar.gz .
           (cd ../out && sha256sum paopao-video-linux-x86_64.tar.gz > paopao-video-linux-x86_64.tar.gz.sha256)
@@ -240,9 +244,11 @@ jobs:
           set -euo pipefail
           mkdir -p build && openssl rand -hex 32 > build/paopao_obf_seed
           trap 'rm -f build/paopao_obf_seed' EXIT
+          APP_VER=$(python3 -c "import re; m=re.search(r'^version:\s*([^\s+]+)(?:\+([^\s]+))?', open('pubspec.yaml').read(), re.M); print(m.group(1))")
+          APP_BUILD=$(python3 -c "import re; m=re.search(r'^version:\s*([^\s+]+)(?:\+([^\s]+))?', open('pubspec.yaml').read(), re.M); print(m.group(2) or '')")
           flutter pub get
-          flutter build macos --release
-          flutter build ios --release --no-codesign
+          flutter build macos --release --dart-define=PP_APP_VERSION="$APP_VER" --dart-define=PP_BUILD_NUMBER="$APP_BUILD"
+          flutter build ios --release --no-codesign --dart-define=PP_APP_VERSION="$APP_VER" --dart-define=PP_BUILD_NUMBER="$APP_BUILD"
           mkdir -p ../out Payload
           APP_MAC="$(ls -d build/macos/Build/Products/Release/*.app | head -n 1)"
           ditto -c -k --sequesterRsrc --keepParent "$APP_MAC" ../out/paopao-video-macos-arm64.zip
@@ -318,8 +324,12 @@ jobs:
           $seed = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
           Set-Content -NoNewline -Path build/paopao_obf_seed -Value $seed
           try {
+            $pub = Get-Content pubspec.yaml -Raw
+            $m = [regex]::Match($pub, '(?m)^version:\s*([^\s+]+)(?:\+([^\s]+))?')
+            $appVer = $m.Groups[1].Value
+            $appBuild = $m.Groups[2].Value
             flutter pub get
-            flutter build windows --release
+            flutter build windows --release "--dart-define=PP_APP_VERSION=$appVer" "--dart-define=PP_BUILD_NUMBER=$appBuild"
           } finally {
             Remove-Item -Force -ErrorAction SilentlyContinue build/paopao_obf_seed
           }

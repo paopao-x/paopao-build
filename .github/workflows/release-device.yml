@@ -147,7 +147,9 @@ jobs:
         run: cargo build --release --no-default-features --bin paopao-device-agent --bin paopao-device
       - name: Build Flutter Linux desktop
         working-directory: paopao-device
-        run: flutter pub get && flutter build linux --release
+        run: |
+          APP_VER=$(python3 -c "import re; print(re.search(r'^version:\s*([^\s+]+)', open('pubspec.yaml').read(), re.M).group(1))")
+          flutter pub get && flutter build linux --release --dart-define=PP_APP_VERSION="$APP_VER"
       - name: Package Linux client
         run: |
           mkdir -p stage/paopao-device-linux-x86_64/agent out
@@ -215,7 +217,9 @@ jobs:
         run: cargo build --release --no-default-features --bin paopao-device-agent --bin paopao-device
       - name: Build Flutter macOS desktop
         working-directory: paopao-device
-        run: flutter pub get && flutter build macos --release
+        run: |
+          APP_VER=$(python3 -c "import re; print(re.search(r'^version:\s*([^\s+]+)', open('pubspec.yaml').read(), re.M).group(1))")
+          flutter pub get && flutter build macos --release --dart-define=PP_APP_VERSION="$APP_VER"
       - name: Package macOS client
         run: |
           APP_PATH="$(ls -d paopao-device/build/macos/Build/Products/Release/*.app | head -n 1)"
@@ -295,8 +299,9 @@ jobs:
         shell: pwsh
         run: |
           $env:CL = "/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS"
+          $appVer = [regex]::Match((Get-Content pubspec.yaml -Raw), '(?m)^version:\s*([^\s+]+)').Groups[1].Value
           flutter pub get
-          flutter build windows --release
+          flutter build windows --release "--dart-define=PP_APP_VERSION=$appVer"
       - name: Package Windows client
         shell: pwsh
         run: |
@@ -388,8 +393,9 @@ jobs:
             printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export PAOPAO_ANDROID_STORE_FILE="$RUNNER_TEMP/release.jks"
           fi
+          APP_VER=$(python3 -c "import re; print(re.search(r'^version:\s*([^\s+]+)', open('pubspec.yaml').read(), re.M).group(1))")
           flutter pub get
-          flutter build apk --release
+          flutter build apk --release --dart-define=PP_APP_VERSION="$APP_VER"
           mkdir -p ../out
           cp build/app/outputs/flutter-apk/app-release.apk ../out/paopao-device-android.apk
           (cd ../out && sha256sum paopao-device-android.apk > paopao-device-android.apk.sha256)

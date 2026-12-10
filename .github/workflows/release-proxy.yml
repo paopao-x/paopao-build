@@ -131,8 +131,9 @@ jobs:
           (cd "$PAOPAO_MEOW_SRC" && rustup target add aarch64-linux-android x86_64-linux-android)
           tool/build-android-core.sh
           cd apps/proxy_dev_shell
+          APP_VER=$(python3 -c "import re; print(re.search(r'^version:\s*([^\s+]+)', open('pubspec.yaml').read(), re.M).group(1))")
           flutter pub get
-          PAOPAO_SKIP_BUILD=1 flutter build apk --release
+          PAOPAO_SKIP_BUILD=1 flutter build apk --release --dart-define=PP_APP_VERSION="$APP_VER"
           mkdir -p "$root/../out"
           cp build/app/outputs/flutter-apk/app-release.apk "$root/../out/paopao-proxy-android.apk"
           (cd "$root/../out" && sha256sum paopao-proxy-android.apk > paopao-proxy-android.apk.sha256)
@@ -221,8 +222,9 @@ jobs:
           root="$PWD"
           (cd "$PAOPAO_MEOW_SRC" && cargo build --release -p meow-app -p meow-paopao)
           cd apps/proxy_dev_shell
+          APP_VER=$(python3 -c "import re; print(re.search(r'^version:\s*([^\s+]+)', open('pubspec.yaml').read(), re.M).group(1))")
           flutter pub get
-          PAOPAO_SKIP_BUILD=1 flutter build linux --release
+          PAOPAO_SKIP_BUILD=1 flutter build linux --release --dart-define=PP_APP_VERSION="$APP_VER"
           PAOPAO_SKIP_BUILD=1 "$root/tool/bundle-core.sh" build/linux/x64/release/bundle
           "$root/tool/build-tray-helper.sh" build/linux/x64/release/bundle
           mkdir -p "$root/../out"
@@ -379,8 +381,9 @@ jobs:
           cargo build --release -p meow-app -p meow-paopao
           Pop-Location
           Push-Location apps/proxy_dev_shell
+          $appVer = [regex]::Match((Get-Content pubspec.yaml -Raw), '(?m)^version:\s*([^\s+]+)').Groups[1].Value
           flutter pub get
-          flutter build windows --release
+          flutter build windows --release "--dart-define=PP_APP_VERSION=$appVer"
           $bundle = "build/windows/x64/runner/Release"
           $env:PAOPAO_SKIP_BUILD = "1"
           bash ../../tool/bundle-core.sh "$bundle"
