@@ -35,26 +35,26 @@ jobs:
           private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-proxy
+          repository: ${{ vars.PAOPAO_PROXY_REPO }}
           ref: ${{ inputs.ref }}
           path: paopao-proxy
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-ui
+          repository: ${{ vars.PAOPAO_UI_REPO }}
           path: paopao-ui
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-sdk-dart
+          repository: ${{ vars.PAOPAO_SDK_DART_REPO }}
           path: paopao-sdk-dart
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/meow-rs
+          repository: ${{ vars.PAOPAO_MEOW_REPO }}
           ref: paopao
           path: meow-rs
           token: ${{ steps.auth.outputs.token }}
@@ -162,26 +162,26 @@ jobs:
           private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-proxy
+          repository: ${{ vars.PAOPAO_PROXY_REPO }}
           ref: ${{ inputs.ref }}
           path: paopao-proxy
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-ui
+          repository: ${{ vars.PAOPAO_UI_REPO }}
           path: paopao-ui
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-sdk-dart
+          repository: ${{ vars.PAOPAO_SDK_DART_REPO }}
           path: paopao-sdk-dart
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/meow-rs
+          repository: ${{ vars.PAOPAO_MEOW_REPO }}
           ref: paopao
           path: meow-rs
           token: ${{ steps.auth.outputs.token }}
@@ -250,26 +250,26 @@ jobs:
           private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-proxy
+          repository: ${{ vars.PAOPAO_PROXY_REPO }}
           ref: ${{ inputs.ref }}
           path: paopao-proxy
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-ui
+          repository: ${{ vars.PAOPAO_UI_REPO }}
           path: paopao-ui
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-sdk-dart
+          repository: ${{ vars.PAOPAO_SDK_DART_REPO }}
           path: paopao-sdk-dart
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/meow-rs
+          repository: ${{ vars.PAOPAO_MEOW_REPO }}
           ref: paopao
           path: meow-rs
           token: ${{ steps.auth.outputs.token }}
@@ -324,26 +324,26 @@ jobs:
           private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-proxy
+          repository: ${{ vars.PAOPAO_PROXY_REPO }}
           ref: ${{ inputs.ref }}
           path: paopao-proxy
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-ui
+          repository: ${{ vars.PAOPAO_UI_REPO }}
           path: paopao-ui
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-sdk-dart
+          repository: ${{ vars.PAOPAO_SDK_DART_REPO }}
           path: paopao-sdk-dart
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/meow-rs
+          repository: ${{ vars.PAOPAO_MEOW_REPO }}
           ref: paopao
           path: meow-rs
           token: ${{ steps.auth.outputs.token }}
@@ -414,7 +414,7 @@ jobs:
           private-key: ${{ secrets.PAOPAO_RELEASE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@v4
         with:
-          repository: paopao-x/paopao-proxy
+          repository: ${{ vars.PAOPAO_PROXY_REPO }}
           ref: ${{ inputs.ref }}
           path: paopao-proxy
           token: ${{ steps.auth.outputs.token }}
@@ -434,10 +434,10 @@ jobs:
             TAG="v${VER}"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-      - name: Publish to paopao-x/app-release-proxy
+      - name: Publish proxy release
         uses: softprops/action-gh-release@v2
         with:
-          repository: paopao-x/app-release-proxy
+          repository: ${{ vars.PAOPAO_RELEASE_PROXY_REPO }}
           token: ${{ steps.auth.outputs.token }}
           tag_name: ${{ steps.rel.outputs.tag }}
           name: Release ${{ steps.rel.outputs.tag }}
