@@ -24,13 +24,3 @@ runs:
         app-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
         owner: paopao-x
-
-    - name: Configure git HTTPS for private dependencies
-      shell: bash
-      env:
-        TOKEN: ${{ steps.app-token.outputs.token }}
-      run: |
-        if [ -n "$TOKEN" ]; then
-          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "git@github.com:"
-          git config --global url."https://x-access-token:${TOKEN}@github.com/paopao-x/".insteadOf "https://github.com/paopao-x/"
-        fi

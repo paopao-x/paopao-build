@@ -59,6 +59,9 @@ jobs:
           path: meow-rs
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-git-auth
+        with:
+          token: ${{ steps.auth.outputs.token }}
       - uses: ./.build/.github/actions/paopao-cache
       - name: Free disk space
         run: |
@@ -182,6 +185,9 @@ jobs:
           path: meow-rs
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-git-auth
+        with:
+          token: ${{ steps.auth.outputs.token }}
       - uses: ./.build/.github/actions/paopao-cache
       - uses: dtolnay/rust-toolchain@stable
       - name: Read Flutter version
@@ -266,6 +272,9 @@ jobs:
           path: meow-rs
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-git-auth
+        with:
+          token: ${{ steps.auth.outputs.token }}
       - uses: ./.build/.github/actions/paopao-cache
       - name: Read Flutter version
         id: fv
@@ -337,6 +346,9 @@ jobs:
           path: meow-rs
           token: ${{ steps.auth.outputs.token }}
           persist-credentials: false
+      - uses: ./.build/.github/actions/paopao-git-auth
+        with:
+          token: ${{ steps.auth.outputs.token }}
       - uses: ./.build/.github/actions/paopao-cache
       - name: Read Flutter version
         id: fv

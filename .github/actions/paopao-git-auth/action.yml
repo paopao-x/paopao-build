@@ -1,0 +1,18 @@
+name: PaoPao dependency git auth
+description: Authenticate private GitHub dependency fetches after source checkouts finish.
+
+inputs:
+  token:
+    description: Installation token for paopao-release-bot
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Configure git HTTPS for private dependencies
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+      run: |
+        git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "git@github.com:"
+        git config --global url."https://x-access-token:${TOKEN}@github.com/paopao-x/".insteadOf "https://github.com/paopao-x/"
