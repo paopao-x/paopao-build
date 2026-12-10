@@ -13,7 +13,7 @@ runs:
       shell: bash
       env:
         TOKEN: ${{ inputs.token }}
-        GITHUB_OWNER: ${{ vars.PAOPAO_GITHUB_OWNER }}
+        GITHUB_OWNER: ${{ github.repository_owner }}
       run: |
         git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "git@github.com:"
         git config --global url."https://x-access-token:${TOKEN}@github.com/${GITHUB_OWNER}/".insteadOf "https://github.com/${GITHUB_OWNER}/"
