@@ -37,7 +37,6 @@ history is not tied to a personal account.
 
 ## Configuration
 
-Repository locations are supplied through repository-level Actions variables.
 Authentication uses a short-lived GitHub App installation token. Secrets and
 signing material are stored in repository settings and must never be committed.
 
