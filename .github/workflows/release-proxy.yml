@@ -147,7 +147,7 @@ jobs:
       - name: Install container prerequisites
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git gzip python3 tar unzip xz-utils
+          apt-get install -y --no-install-recommends ca-certificates curl git gzip jq python3 tar unzip xz-utils
       - uses: actions/checkout@v4
         with:
           path: .build
