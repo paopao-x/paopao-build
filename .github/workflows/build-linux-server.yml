@@ -1,0 +1,87 @@
+name: build-linux-server
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or tag to build
+        required: false
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-linux-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check private source credentials
+        env:
+          DEVICE_KEY: ${{ secrets.PACKAGE_DEVICE_SSH_KEY }}
+          SDK_KEY: ${{ secrets.PACKAGE_SDK_SSH_KEY }}
+        run: |
+          test -n "$DEVICE_KEY" || { echo "::error::PACKAGE_DEVICE_SSH_KEY is missing"; exit 1; }
+          test -n "$SDK_KEY" || { echo "::error::PACKAGE_SDK_SSH_KEY is missing"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.PACKAGE_DEVICE_REPO || 'paopao-x/paopao-device' }}
+          ref: ${{ inputs.ref }}
+          path: paopao-device
+          ssh-key: ${{ secrets.PACKAGE_DEVICE_SSH_KEY }}
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.PACKAGE_SDK_REPO || 'paopao-x/paopao-sdk-dart' }}
+          ref: ${{ inputs.ref }}
+          path: paopao-sdk-dart
+          ssh-key: ${{ secrets.PACKAGE_SDK_SSH_KEY }}
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.PACKAGE_IMPACTOR_REPO || 'xweiba/Impactor' }}
+          ref: ${{ inputs.ref }}
+          path: Impactor
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            paopao-device/agent
+            Impactor
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config android-sdk-platform-tools
+
+      - name: Build paopao-device-agent
+        working-directory: paopao-device/agent
+        run: cargo build --release --no-default-features --bin paopao-device-agent
+
+      - name: Build plumesign
+        working-directory: Impactor
+        run: cargo build --release -p plumesign --bin plumesign
+
+      - name: Package linux-server tar
+        run: |
+          chmod +x paopao-device/tool/bundle/build-linux-server.sh
+          AGENT_BIN="$PWD/paopao-device/agent/target/release/paopao-device-agent" \
+          PLUMESIGN_BIN="$PWD/Impactor/target/release/plumesign" \
+          ADB_BIN="$(command -v adb)" \
+          OUT_DIR="$PWD/out" \
+          paopao-device/tool/bundle/build-linux-server.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-server
+          path: out/*
+          retention-days: 7
