@@ -192,6 +192,8 @@ jobs:
           flutter-version: ${{ steps.fv.outputs.version }}
           channel: stable
           cache: true
+      - name: Mark Flutter checkout safe
+        run: git config --global --add safe.directory "$FLUTTER_ROOT"
       - name: Install Linux dependencies
         run: |
           apt-get install -y --no-install-recommends \
