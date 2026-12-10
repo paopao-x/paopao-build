@@ -45,7 +45,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          repository: ${{ vars.PACKAGE_IMPACTOR_REPO || 'xweiba/Impactor' }}
+          repository: ${{ vars.PACKAGE_IMPACTOR_REPO || 'paopao-x/Impactor' }}
           ref: ${{ inputs.ref }}
           path: Impactor
           persist-credentials: false
