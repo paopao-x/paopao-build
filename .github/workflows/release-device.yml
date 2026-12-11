@@ -602,8 +602,25 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: dist-client-android
-          path: out/*
+          name: dist-client-android-arm64
+          path: |
+            out/paopao-device-android-arm64-v8a.apk
+            out/paopao-device-android-arm64-v8a.apk.sha256
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-client-android-armv7
+          path: |
+            out/paopao-device-android-armeabi-v7a.apk
+            out/paopao-device-android-armeabi-v7a.apk.sha256
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-client-android-x86_64
+          path: |
+            out/paopao-device-android-x86_64.apk
+            out/paopao-device-android-x86_64.apk.sha256
+          compression-level: 0
 
   publish:
     name: Publish device release
