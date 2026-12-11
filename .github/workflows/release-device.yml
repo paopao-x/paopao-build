@@ -87,6 +87,7 @@ jobs:
             paopao-device/agent
             Impactor
           shared-key: device-linux-server
+          save-if: ${{ runner.environment == 'github-hosted' }}
       - name: Install build dependencies
         run: |
           adb_bin="$(command -v adb || true)"
@@ -181,6 +182,7 @@ jobs:
         with:
           workspaces: paopao-device/agent
           shared-key: device-client-linux
+          save-if: ${{ runner.environment == 'github-hosted' }}
       - name: Install Linux desktop dependencies
         run: |
           required_pc="gtk+-3.0 liblzma libsecret-1 jsoncpp mpv dbus-1 ayatana-appindicator3-0.1 webkit2gtk-4.1 libsoup-3.0"
@@ -306,6 +308,7 @@ jobs:
             paopao-sdk-dart/packages/paopao_drive/rust
           shared-key: device-client-macos
           cache-on-failure: true
+          save-if: ${{ runner.environment == 'github-hosted' }}
       - name: Read Flutter version
         id: fv
         run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-device/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
@@ -390,6 +393,7 @@ jobs:
         with:
           workspaces: paopao-device/agent
           shared-key: device-client-windows
+          save-if: ${{ runner.environment == 'github-hosted' }}
       - name: Read Flutter version
         id: fv
         shell: pwsh
