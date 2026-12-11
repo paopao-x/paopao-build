@@ -433,7 +433,39 @@ jobs:
           flutter-version: ${{ steps.fv.outputs.version }}
           channel: stable
           cache: true
+      - name: Find Java 17
+        id: java
+        run: |
+          set -euo pipefail
+          java_home=""
+          if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ] \
+            && "$JAVA_HOME/bin/java" -version 2>&1 | grep -q 'version "17'; then
+            java_home="$JAVA_HOME"
+          fi
+          if [ -z "$java_home" ] && [ -x /usr/libexec/java_home ]; then
+            java_home="$(/usr/libexec/java_home -v 17 2>/dev/null || true)"
+          fi
+          if [ -z "$java_home" ]; then
+            for candidate in \
+              "${RUNNER_TOOL_CACHE:-}"/Java_Temurin-Hotspot_jdk/17*/Contents/Home \
+              "${RUNNER_TOOL_CACHE:-}"/Java_Temurin-Hotspot_jdk/17*/*/Contents/Home \
+              "$HOME"/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home \
+              "/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home"; do
+              if [ -x "$candidate/bin/java" ]; then
+                java_home="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -n "$java_home" ] && [ -x "$java_home/bin/java" ]; then
+            echo "JAVA_HOME=$java_home" >> "$GITHUB_ENV"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            "$java_home/bin/java" -version
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v4
+        if: steps.java.outputs.found != 'true'
         continue-on-error: true
         with:
           distribution: temurin
