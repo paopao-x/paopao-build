@@ -22,7 +22,7 @@ concurrency:
 jobs:
   linux-server:
     name: Linux Server Runtime
-    runs-on: ubuntu-22.04
+    runs-on: ${{ fromJSON(vars.PAOPAO_RUNNER_LINUX_SERVER || '["ubuntu-22.04"]') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -65,8 +65,22 @@ jobs:
           shared-key: device-linux-server
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev pkg-config android-sdk-platform-tools
+          if pkg-config --exists dbus-1 && command -v adb >/dev/null 2>&1; then
+            echo "Linux server build dependencies already installed"
+            exit 0
+          fi
+          if command -v apt-get >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y libdbus-1-dev pkg-config android-sdk-platform-tools
+          elif command -v pacman >/dev/null 2>&1; then
+            sudo pacman -S --needed --noconfirm dbus pkgconf
+            if ! command -v adb >/dev/null 2>&1; then
+              sudo pacman -S --needed --noconfirm android-tools
+            fi
+          else
+            echo "Unsupported package manager" >&2
+            exit 1
+          fi
       - name: Build paopao-device-agent
         working-directory: paopao-device/agent
         run: cargo build --release --no-default-features --bin paopao-device-agent
@@ -88,7 +102,7 @@ jobs:
 
   client-linux:
     name: Linux x86_64 client
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.PAOPAO_RUNNER_LINUX_CLIENT || '["ubuntu-24.04"]') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -129,11 +143,32 @@ jobs:
           shared-key: device-client-linux
       - name: Install Linux desktop dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev \
-            libmpv-dev libdbus-1-dev libayatana-appindicator3-dev \
-            libwebkit2gtk-4.1-dev libsoup-3.0-dev
+          required_pc="gtk+-3.0 liblzma libsecret-1 jsoncpp mpv dbus-1 ayatana-appindicator3-0.1 webkit2gtk-4.1 libsoup-3.0"
+          ready=1
+          for pc in $required_pc; do
+            pkg-config --exists "$pc" || ready=0
+          done
+          for tool in clang cmake ninja pkg-config; do
+            command -v "$tool" >/dev/null 2>&1 || ready=0
+          done
+          if [ "$ready" = 1 ]; then
+            echo "Linux desktop build dependencies already installed"
+            exit 0
+          fi
+          if command -v apt-get >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y clang cmake ninja-build pkg-config \
+              libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev \
+              libmpv-dev libdbus-1-dev libayatana-appindicator3-dev \
+              libwebkit2gtk-4.1-dev libsoup-3.0-dev
+          elif command -v pacman >/dev/null 2>&1; then
+            sudo pacman -S --needed --noconfirm clang cmake ninja pkgconf \
+              gtk3 xz libsecret jsoncpp mpv dbus libayatana-appindicator \
+              webkit2gtk-4.1 libsoup3
+          else
+            echo "Unsupported package manager" >&2
+            exit 1
+          fi
       - name: Read Flutter version
         id: fv
         run: echo "version=$(python3 -c 'import json;print(json.load(open("paopao-device/.fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
@@ -335,7 +370,7 @@ jobs:
 
   client-android:
     name: Android APK
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.PAOPAO_RUNNER_ANDROID || '["macos-15"]') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
