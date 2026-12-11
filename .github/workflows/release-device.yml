@@ -223,14 +223,19 @@ jobs:
         with:
           path: paopao-device/.dart_tool/hooks_runner
           key: ${{ runner.os }}-${{ runner.arch }}-dart-hooks-${{ hashFiles('paopao-device/pubspec.lock', 'paopao-sdk-dart/packages/paopao_drive/rust/Cargo.lock', 'paopao-sdk-dart/packages/paopao_drive/rust/src/**/*.rs') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-dart-hooks-
       - name: Build Rust agent and CLI
         working-directory: paopao-device/agent
         run: cargo build --release --no-default-features --bin paopao-device-agent --bin paopao-device
       - name: Build Flutter macOS desktop
         working-directory: paopao-device
+        env:
+          FLUTTER_MACOS_ARM64_ONLY: "true"
+          FLUTTER_XCODE_DEBUG_INFORMATION_FORMAT: dwarf
         run: |
           APP_VER=$(python3 -c "import re; print(re.search(r'^version:\s*([^\s+]+)', open('pubspec.yaml').read(), re.M).group(1))")
-          flutter pub get && flutter build macos --release --dart-define=PP_APP_VERSION="$APP_VER"
+          flutter pub get && flutter build macos --release --verbose --dart-define=PP_APP_VERSION="$APP_VER"
       - name: Package macOS client
         run: |
           APP_PATH="$(ls -d paopao-device/build/macos/Build/Products/Release/*.app | head -n 1)"
