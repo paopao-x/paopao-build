@@ -5,6 +5,7 @@ runs:
   using: composite
   steps:
     - name: Restore Cargo home
+      if: runner.environment == 'github-hosted'
       uses: actions/cache@v4
       with:
         path: |
@@ -16,6 +17,7 @@ runs:
           cargo-home-${{ runner.os }}-
 
     - name: Restore pub cache
+      if: runner.environment == 'github-hosted'
       uses: actions/cache@v4
       with:
         path: ~/.pub-cache
@@ -24,6 +26,7 @@ runs:
           pub-cache-${{ runner.os }}-
 
     - name: Restore Gradle cache
+      if: runner.environment == 'github-hosted'
       uses: actions/cache@v4
       with:
         path: |
