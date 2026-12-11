@@ -502,6 +502,7 @@ jobs:
               }
           }
           GRADLE
+      - uses: dtolnay/rust-toolchain@stable
       - name: Build Android APK
         working-directory: paopao-device
         env:
