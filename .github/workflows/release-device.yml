@@ -65,7 +65,23 @@ jobs:
           shared-key: device-linux-server
       - name: Install build dependencies
         run: |
-          if pkg-config --exists dbus-1 && command -v adb >/dev/null 2>&1; then
+          adb_bin="$(command -v adb || true)"
+          if [ -z "$adb_bin" ]; then
+            for candidate in \
+              "$HOME/Android/Sdk/platform-tools/adb" \
+              "${ANDROID_HOME:-}/platform-tools/adb" \
+              "${ANDROID_SDK_ROOT:-}/platform-tools/adb" \
+              "/opt/android-sdk/platform-tools/adb"; do
+              if [ -x "$candidate" ]; then
+                adb_bin="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -n "$adb_bin" ]; then
+            echo "$(dirname "$adb_bin")" >> "$GITHUB_PATH"
+          fi
+          if pkg-config --exists dbus-1 && [ -n "$adb_bin" ]; then
             echo "Linux server build dependencies already installed"
             exit 0
           fi
