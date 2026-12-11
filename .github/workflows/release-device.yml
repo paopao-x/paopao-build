@@ -165,7 +165,7 @@ jobs:
 
   client-macos:
     name: macOS arm64 client
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(vars.PAOPAO_RUNNER_MACOS || '["macos-15"]') }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
