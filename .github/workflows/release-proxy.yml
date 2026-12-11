@@ -117,17 +117,11 @@ jobs:
         working-directory: paopao-proxy
         env:
           PAOPAO_MEOW_SRC: ${{ github.workspace }}/meow-rs
-          KEYSTORE_B64: ${{ secrets.PAOPAO_ANDROID_KEYSTORE_B64 }}
-          PAOPAO_ANDROID_STORE_PASSWORD: ${{ secrets.PAOPAO_ANDROID_STORE_PASSWORD }}
-          PAOPAO_ANDROID_KEY_ALIAS: ${{ secrets.PAOPAO_ANDROID_KEY_ALIAS }}
-          PAOPAO_ANDROID_KEY_PASSWORD: ${{ secrets.PAOPAO_ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           root="$PWD"
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            export PAOPAO_ANDROID_STORE_FILE="$RUNNER_TEMP/release.jks"
-          fi
+          # 签名材料随应用仓库保存（apps/proxy_dev_shell/android/key.properties
+          # → docs/signing），Gradle 直接读取。
           (cd "$PAOPAO_MEOW_SRC" && rustup target add aarch64-linux-android x86_64-linux-android)
           tool/build-android-core.sh
           cd apps/proxy_dev_shell

@@ -617,17 +617,9 @@ jobs:
           echo "RUSTUP_UPDATE_ROOT=$RUSTUP_UPDATE_ROOT" >> "$GITHUB_ENV"
       - name: Build Android APK
         working-directory: paopao-device
-        env:
-          KEYSTORE_B64: ${{ secrets.PAOPAO_ANDROID_KEYSTORE_B64 }}
-          PAOPAO_ANDROID_STORE_PASSWORD: ${{ secrets.PAOPAO_ANDROID_STORE_PASSWORD }}
-          PAOPAO_ANDROID_KEY_ALIAS: ${{ secrets.PAOPAO_ANDROID_KEY_ALIAS }}
-          PAOPAO_ANDROID_KEY_PASSWORD: ${{ secrets.PAOPAO_ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -n "$KEYSTORE_B64" ]; then
-            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            export PAOPAO_ANDROID_STORE_FILE="$RUNNER_TEMP/release.jks"
-          fi
+          # 签名身份随应用仓库保存（android/app/companion.keystore），不需要 secrets。
           APP_VER=$(python3 -c "import re; print(re.search(r'^version:\s*([^\s+]+)', open('pubspec.yaml').read(), re.M).group(1))")
           flutter pub get
           flutter build apk --release --split-per-abi \
