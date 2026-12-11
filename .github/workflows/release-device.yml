@@ -216,7 +216,7 @@ jobs:
         with:
           flutter-version: ${{ steps.fv.outputs.version }}
           channel: stable
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' }}
       - name: Build Rust agent and CLI
         working-directory: paopao-device/agent
         run: cargo build --release --no-default-features --bin paopao-device-agent --bin paopao-device
@@ -313,7 +313,7 @@ jobs:
         with:
           flutter-version: ${{ steps.fv.outputs.version }}
           channel: stable
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' }}
       - name: Flutter pub get
         working-directory: paopao-device
         run: flutter pub get
@@ -406,7 +406,7 @@ jobs:
         with:
           flutter-version: ${{ steps.fv.outputs.version }}
           channel: stable
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' }}
       - name: Build Rust agent and CLI
         working-directory: paopao-device/agent
         run: cargo build --release --no-default-features --bin paopao-device-agent --bin paopao-device
@@ -480,7 +480,7 @@ jobs:
         with:
           flutter-version: ${{ steps.fv.outputs.version }}
           channel: stable
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' }}
       - name: Find Java 17
         id: java
         run: |
