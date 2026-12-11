@@ -432,6 +432,28 @@ jobs:
               fi
             done
           fi
+      - name: Configure Gradle mirrors
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle"
+          cat > "$HOME/.gradle/init.gradle" <<'GRADLE'
+          def mirrors = [
+              'https://maven.aliyun.com/repository/google',
+              'https://maven.aliyun.com/repository/public',
+              'https://maven.aliyun.com/repository/gradle-plugin',
+              'https://storage.googleapis.com/download.flutter.io',
+          ]
+
+          allprojects { project ->
+              project.buildscript.repositories {
+                  clear()
+                  mirrors.each { mirror -> maven { url mirror } }
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          GRADLE
       - name: Build Android APK
         working-directory: paopao-device
         env:
