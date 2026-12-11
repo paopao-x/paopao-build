@@ -56,7 +56,31 @@ jobs:
         with:
           token: ${{ steps.auth.outputs.token }}
       - uses: ./.build/.github/actions/paopao-cache
+      - name: Find Rust toolchain
+        id: rust
+        run: |
+          set -euo pipefail
+          rustup_bin="$(command -v rustup || true)"
+          if [ -z "$rustup_bin" ]; then
+            for candidate in \
+              "$HOME/.cargo/bin/rustup" \
+              "/opt/homebrew/bin/rustup" \
+              "/usr/local/bin/rustup"; do
+              if [ -x "$candidate" ]; then
+                rustup_bin="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -n "$rustup_bin" ]; then
+            echo "$(dirname "$rustup_bin")" >> "$GITHUB_PATH"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            "$rustup_bin" show active-toolchain
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.rust.outputs.found != 'true'
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -250,7 +274,31 @@ jobs:
         with:
           token: ${{ steps.auth.outputs.token }}
       - uses: ./.build/.github/actions/paopao-cache
+      - name: Find Rust toolchain
+        id: rust
+        run: |
+          set -euo pipefail
+          rustup_bin="$(command -v rustup || true)"
+          if [ -z "$rustup_bin" ]; then
+            for candidate in \
+              "$HOME/.cargo/bin/rustup" \
+              "/opt/homebrew/bin/rustup" \
+              "/usr/local/bin/rustup"; do
+              if [ -x "$candidate" ]; then
+                rustup_bin="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -n "$rustup_bin" ]; then
+            echo "$(dirname "$rustup_bin")" >> "$GITHUB_PATH"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            "$rustup_bin" show active-toolchain
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.rust.outputs.found != 'true'
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -502,7 +550,31 @@ jobs:
               }
           }
           GRADLE
+      - name: Find Rust toolchain
+        id: rust
+        run: |
+          set -euo pipefail
+          rustup_bin="$(command -v rustup || true)"
+          if [ -z "$rustup_bin" ]; then
+            for candidate in \
+              "$HOME/.cargo/bin/rustup" \
+              "/opt/homebrew/bin/rustup" \
+              "/usr/local/bin/rustup"; do
+              if [ -x "$candidate" ]; then
+                rustup_bin="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -n "$rustup_bin" ]; then
+            echo "$(dirname "$rustup_bin")" >> "$GITHUB_PATH"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            "$rustup_bin" show active-toolchain
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.rust.outputs.found != 'true'
       - name: Build Android APK
         working-directory: paopao-device
         env:
