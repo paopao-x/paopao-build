@@ -411,10 +411,16 @@ jobs:
           fi
           APP_VER=$(python3 -c "import re; print(re.search(r'^version:\s*([^\s+]+)', open('pubspec.yaml').read(), re.M).group(1))")
           flutter pub get
-          flutter build apk --release --dart-define=PP_APP_VERSION="$APP_VER"
+          flutter build apk --release --split-per-abi \
+            --target-platform=android-arm64,android-arm,android-x64 \
+            --dart-define=PP_APP_VERSION="$APP_VER"
           mkdir -p ../out
-          cp build/app/outputs/flutter-apk/app-release.apk ../out/paopao-device-android.apk
-          (cd ../out && sha256sum paopao-device-android.apk > paopao-device-android.apk.sha256)
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "build/app/outputs/flutter-apk/app-${abi}-release.apk" \
+              "../out/paopao-device-android-${abi}.apk"
+            (cd ../out && sha256sum "paopao-device-android-${abi}.apk" \
+              > "paopao-device-android-${abi}.apk.sha256")
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: dist-client-android
